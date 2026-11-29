@@ -77,7 +77,6 @@ async function signedInPage(browser, step, { allowLogin, result }){
   await flow.handleCookies(page);
   const pass = MASHOV_PASS.value();
   page.__mashovPass = pass;
-  await flow.handleLock(page, pass);
   const reused = !!(saved && saved.state) && await flow.reuseSession(page, step, pass);
   if (result) result.sessionReused = reused;
   if (!reused){

@@ -94,24 +94,26 @@ async function reuseSession(page, step, pass){
   } catch(e){ return false; }
 }
 
-// The lock window: types the password and waits for it to go. True if it was there.
+// The lock window: types the password and waits for it to go. True if it was
+// there and opened. The page keeps the text "נא להזדהות מחדש" even when the
+// window is not shown, so it counts as locked only when a password box is
+// really on the screen; any failure here is left to the next steps.
 async function unlockIfLocked(page, pass){
-  const title = page.getByText('נא להזדהות מחדש');
-  if (!(await title.isVisible().catch(() => false))) return false;
-  // (The lock window's password box is a plain password field, without the
-  // name the login page's box has.)
-  const box = page.locator('input[type="password"]:visible').first();
-  await box.fill(pass, { timeout: 10000 });
-  await page.getByRole('button', { name: 'כניסה', exact: true }).locator('visible=true').first().click({ timeout: 10000 });
-  await title.waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
-  return true;
+  try{
+    const title = page.getByText('נא להזדהות מחדש');
+    if (!(await title.first().isVisible().catch(() => false))) return false;
+    const box = page.locator('input[type="password"]:visible').first();
+    if (!(await box.isVisible().catch(() => false))) return false;
+    await box.fill(pass, { timeout: 5000 });
+    await page.getByRole('button', { name: 'כניסה', exact: true }).locator('visible=true').first().click({ timeout: 5000 });
+    await box.waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
+    return true;
+  } catch(e){ return false; }
 }
 
-// The lock window may also come up in the middle of the work: opened whenever it gets in the way.
-async function handleLock(page, pass){
-  const title = page.getByText('נא להזדהות מחדש');
-  try{ await page.addLocatorHandler(title, async () => { await unlockIfLocked(page, pass).catch(() => {}); }); } catch(e){}
-}
+// (Kept for older callers: the lock window is now checked at each step instead
+// of with a locator handler, which caught the hidden text and blocked the work.)
+async function handleLock(){}
 
 // The sign-in to keep: cookies, localStorage (storageState) and sessionStorage.
 async function captureSession(page){
