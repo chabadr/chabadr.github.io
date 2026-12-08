@@ -66,6 +66,26 @@ function dayOf(iso){
 async function handleCookies(page){
   const btn = page.getByRole('button', { name: 'עוגיות חיוניות בלבד' });
   try{ await page.addLocatorHandler(btn, async () => { await btn.click().catch(() => {}); }); } catch(e){}
+  // Mashov's notice windows (e.g. "ימי הולדת לתלמידים") cover the page: closed
+  // with their "סגירה" button whenever they get in the way.
+  const notice = page.getByRole('dialog').filter({ hasText: /ימי הולדת|מזל טוב/ });
+  try{ await page.addLocatorHandler(notice, async () => { await closeNotices(page); }); } catch(e){}
+}
+
+// Closes every shown window that is only a notice: it has a "סגירה" button
+// and no box to type in (never a window of the work itself).
+async function closeNotices(page){
+  const dialogs = page.getByRole('dialog');
+  const n = await dialogs.count().catch(() => 0);
+  for (let i = n - 1; i >= 0; i--){
+    const d = dialogs.nth(i);
+    try{
+      if (!(await d.isVisible())) continue;
+      if (await d.locator('input:visible, textarea:visible, select:visible').count()) continue;
+      const close = d.getByRole('button', { name: 'סגירה', exact: true });
+      if (await close.isVisible()) await close.click({ timeout: 3000 });
+    } catch(e){}
+  }
 }
 async function dismissCookies(page){
   const btn = page.getByRole('button', { name: 'עוגיות חיוניות בלבד' });
@@ -337,6 +357,7 @@ async function markEvents(page, statuses, step){
 
 async function save(page, step){
   step('שמירה');
+  await closeNotices(page);
   await page.getByRole('button', { name: 'שמירה', exact: true }).locator('visible=true').first().click();
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1000);
