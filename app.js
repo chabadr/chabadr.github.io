@@ -5326,15 +5326,28 @@ async function runMashovFill(data){
     await Promise.race([mashovWarming, new Promise(r => setTimeout(r, 15000))]);
     mashovWarming = null;
   }
-  try{ d = await callMashovFill(data); }
-  catch(e){ error = (e && e.message) || String(e); }
+  // Already updated today (from another tab or device)? Then nothing is sent again.
+  const today = activityDayStr();
+  let already = mashovDoneKnownElsewhere(today);
+  if (!already){ const st0 = await readMashovStatus(); already = !!(st0 && st0.date === today); }
+  if (!already){
+    try{ d = await callMashovFill(data); }
+    catch(e){
+      error = (e && e.message) || String(e);
+      // No answer from the server (e.g. the connection dropped) - maybe it was saved after all.
+      const st = await readMashovStatus();
+      if (st && st.date === today){ already = true; error = ''; }
+    }
+  }
+  if (already) d = { saved: true, days: [] };
   mashovFillRunning = false;
   box.innerHTML = '';
   const pastLines = d && Array.isArray(d.days) ? d.days.map(x => x.date + ': ' + (x.saved ? 'עודכן' : 'לא עודכן - ' + x.message)) : [];
   if (d && d.saved){
     mashovDoneDay = activityDayStr();
+    try{ localStorage.setItem('mashovDoneDay', mashovDoneDay); } catch(e){}
     (d.days || []).forEach(x => { if (x.saved){ const [dd, mm, yy] = x.date.split('/'); mashovDoneMap[yy + '-' + mm + '-' + dd] = true; } });
-    mashovMessage(box, 'משוב עודכן' + (pastLines.length ? '\n\nימים קודמים:\n' + pastLines.join('\n') : ''));
+    mashovMessage(box, (already ? 'משוב כבר עודכן היום' : 'משוב עודכן') + (pastLines.length ? '\n\nימים קודמים:\n' + pastLines.join('\n') : ''));
     mashovButtons(box, [['אישור', 'modal-btn-confirm', () => { overlay.remove(); mashovAskOpen = false; }]]);
   } else {
     const lines = d ? (d.report || []).filter(r => r.action && r.action !== 'סומן').map(r => r.name + ' - ' + r.action) : [];
@@ -5372,6 +5385,10 @@ async function readMashovStatus(){
   } catch(e){ return null; }
   finally{ clearTimeout(timer); }
 }
+// Updated in another tab of this browser (it writes the day here).
+function mashovDoneKnownElsewhere(today){
+  try{ return localStorage.getItem('mashovDoneDay') === today; } catch(e){ return false; }
+}
 async function checkMashovQuestion(){
   if (!state || !firestoreDb || mashovFillRunning) return;
   // A question left open from an earlier day (the screen was on overnight) is
@@ -5384,6 +5401,7 @@ async function checkMashovQuestion(){
   if (now.getDay() === 6 || now.getHours() < MASHOV_ASK_HOUR) return;
   const today = activityDayStr();
   if (state.lastActivityDate !== today) return;
+  if (mashovDoneKnownElsewhere(today)) mashovDoneDay = today;
   // The update status is read at most once a minute (the question itself comes back sooner).
   if (mashovDoneDay !== today && Date.now() - mashovStatusCheckedAt >= 60000){
     mashovStatusCheckedAt = Date.now();
@@ -5397,7 +5415,8 @@ async function checkMashovQuestion(){
       // No answer (a slow or broken connection): tried again in 10 seconds; after
       // half a minute of no answers the question still comes - about today only.
       mashovStatusCheckedAt = 0;
-      if (++mashovStatusFails < 3) return;
+      // (While the connection is down there is no point in asking: an update could not go out.)
+      if (++mashovStatusFails < 3 || !navigator.onLine) return;
     }
   }
   if (mashovDoneDay === today){
