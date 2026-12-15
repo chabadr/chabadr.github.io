@@ -68,11 +68,12 @@ async function handleCookies(page){
   try{ await page.addLocatorHandler(btn, async () => { await btn.click().catch(() => {}); }); } catch(e){}
   // Mashov's notice windows (e.g. "ימי הולדת לתלמידים") cover the page: closed
   // with their "סגירה" button whenever they get in the way.
-  const notice = page.getByRole('dialog').filter({ hasText: /ימי הולדת|מזל טוב/ });
+  // (Any window with no box to type in: birthdays, "הודעות חשובות"...)
+  const notice = page.getByRole('dialog').filter({ hasNot: page.locator('input, textarea, select') });
   try{ await page.addLocatorHandler(notice, async () => { await closeNotices(page); }); } catch(e){}
 }
 
-// Closes every shown window that is only a notice: it has a "סגירה" button
+// Closes every shown window that is only a notice: it has a "סגירה"/"אישור" button
 // and no box to type in (never a window of the work itself).
 async function closeNotices(page){
   const dialogs = page.getByRole('dialog');
@@ -82,8 +83,10 @@ async function closeNotices(page){
     try{
       if (!(await d.isVisible())) continue;
       if (await d.locator('input:visible, textarea:visible, select:visible').count()) continue;
-      const close = d.getByRole('button', { name: 'סגירה', exact: true });
-      if (await close.isVisible()) await close.click({ timeout: 3000 });
+      for (const name of ['סגירה', 'אישור', 'הבנתי', 'סגור']){
+        const close = d.getByRole('button', { name, exact: true });
+        if (await close.first().isVisible()){ await close.first().click({ timeout: 3000 }); break; }
+      }
     } catch(e){}
   }
 }
@@ -175,6 +178,7 @@ async function openTodaysLesson(page, today, step){
   let found = false;
   for (let attempt = 0; attempt < 30 && !found; attempt++){
     if (page.__mashovPass) await unlockIfLocked(page, page.__mashovPass);
+    await closeNotices(page);
     found = await page.evaluate((src) => {
       const re = new RegExp(src);
       const heads = [...document.querySelectorAll('body *')].filter(e => e.childElementCount === 0 && e.textContent.trim() === 'המערכת להיום');
