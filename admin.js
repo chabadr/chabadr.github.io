@@ -231,6 +231,71 @@ async function applyParentValues(req){
   });
 }
 
+// A student's request from his card in הנוסע המתמיד: cells of one week (a day
+// of a daily column, or a weekly column). Keep in sync with the columns in app.js.
+const FF_CELL_DEFS = {
+  bonus: { label: 'בונוס' }, morning: { label: 'חסידות' }, tefila: { label: 'תפילה' },
+  mikvaotVal: { label: 'מקוואות' }, rambamVal: { label: 'רמב"ם' }, metivtaVal: { label: 'מתיבתא' },
+  mivtzaim: { label: 'מבצעים', weekly: true }, hayomYom: { label: 'היום יום', weekly: true },
+  chitasClass: { label: 'חת"ת (כיתה)', weekly: true }, gaomash: { label: 'גאומ"ש', weekly: true },
+  mincha: { label: 'מנחה', weekly: true },
+  chitas: { label: 'חת"ת (הורים)', weekly: true, ratio: 2 }, shema: { label: 'ישן חסיד', weekly: true },
+  netilatYadaim: { label: 'קם חסיד', weekly: true }, minchaMaariv: { label: 'מנחה מעריב', weekly: true, ratio: 2 },
+  mikveh: { label: 'מקווה שישי', weekly: true, ratio: 3, bool: true }, dvarTorah: { label: 'שיחה', weekly: true, ratio: 4, bool: true }
+};
+const WEEKDAY_LETTERS_ADMIN = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+
+// Only well-formed changes are applied (the request comes from the open board).
+function validStudentChanges(req){
+  return (Array.isArray(req.changes) ? req.changes : []).filter(c => {
+    const def = c && FF_CELL_DEFS[c.field];
+    if (!def) return false;
+    if (def.weekly) return !c.target && (def.bool ? typeof c.value === 'boolean' : (typeof c.value === 'number' && c.value >= 0 && c.value <= 21));
+    return typeof c.target === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.target) && typeof c.value === 'number' && c.value >= -1 && c.value <= 4;
+  });
+}
+
+function studentChangeText(c){
+  const def = FF_CELL_DEFS[c.field];
+  if (def.weekly){
+    const shown = def.bool ? (c.value ? (def.ratio > 1 ? String(def.ratio) : '✓') : 'ביטול') : String(c.value * (def.ratio || 1));
+    return def.label + ': ' + shown;
+  }
+  const d = new Date(c.target + 'T12:00:00');
+  const day = WEEKDAY_LETTERS_ADMIN[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
+  return def.label + ' · ' + day + ': ' + (c.value > 0 ? 'עדכון (' + c.value + ')' : 'ביטול');
+}
+
+// The same change the board makes to the week (the later edit of a cell wins).
+async function applyStudentChanges(req){
+  const changes = validStudentChanges(req);
+  if (!changes.length) throw new Error('אין בבקשה שינוי תקין');
+  const weekRef = doc(db, FIRESTORE_COLLECTION, STORAGE_KEY, 'archiveWeeks', req.weekKey);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(weekRef);
+    const week = snap.exists() ? snap.data() : {
+      type: 'weekly', title: 'הנוסע המתמיד', weekKey: req.weekKey,
+      weekStart: req.weekStart, date: req.weekStart, students: [], weekParsha: null
+    };
+    if (!Array.isArray(week.students)) week.students = [];
+    let rec = week.students.find(x => x.id === req.studentId);
+    if (!rec){ rec = { id: req.studentId, days: {} }; week.students.push(rec); }
+    if (!rec.days) rec.days = {};
+    if (!week.editTimes || typeof week.editTimes !== 'object') week.editTimes = {};
+    const t = Date.now();
+    changes.forEach(c => {
+      if (c.target){
+        if (!rec.days[c.target]) rec.days[c.target] = {};
+        rec.days[c.target][c.field] = c.value;
+      } else {
+        rec[c.field] = c.value;
+      }
+      week.editTimes['w:' + req.studentId + ':' + c.field + ':' + (c.target || 'week')] = t;
+    });
+    tx.set(weekRef, week);
+  });
+}
+
 async function renderRequestsTab(container){
   const status = document.createElement('div');
   status.className = 'loading';
@@ -247,7 +312,7 @@ async function renderRequestsTab(container){
 
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = 'הורים יכולים לעדכן עד שבועיים אחורה. עדכון לשבוע ישן יותר מחכה כאן לאישור, ועד האישור הוא לא נכנס לטבלה.';
+    hint.textContent = 'הורים יכולים לעדכן עד שבועיים אחורה. עדכון לשבוע ישן יותר מחכה כאן לאישור, ועד האישור הוא לא נכנס לטבלה. כאן מופיעות גם בקשות של תלמידים מהכרטיס שלהם בנוסע המתמיד.';
     container.appendChild(hint);
 
     const valuesText = (v) => FIELD_ORDER.map(key => {
@@ -270,7 +335,8 @@ async function renderRequestsTab(container){
       card.className = 'card';
       const head = document.createElement('div');
       head.style.fontWeight = '700';
-      head.textContent = req.studentName + ' · ' + (req.weekLabel || '').replace(/^פרשת\s+/, '');
+      const isStudent = req.kind === 'student';
+      head.textContent = (isStudent ? 'בקשת תלמיד · ' : '') + req.studentName + ' · ' + (req.weekLabel || '').replace(/^פרשת\s+/, '');
       card.appendChild(head);
       const when = document.createElement('div');
       when.className = 'hint';
@@ -279,7 +345,8 @@ async function renderRequestsTab(container){
       const vals = document.createElement('div');
       vals.style.margin = '8px 0';
       vals.style.lineHeight = '1.7';
-      vals.textContent = valuesText(req.values);
+      vals.style.whiteSpace = 'pre-line';
+      vals.textContent = isStudent ? (validStudentChanges(req).map(studentChangeText).join('\n') || 'אין בבקשה שינוי תקין') : valuesText(req.values);
       card.appendChild(vals);
       const row = document.createElement('div');
       row.className = 'row-inline';
@@ -309,6 +376,11 @@ async function renderRequestsTab(container){
         }
       };
       approve.addEventListener('click', () => done(async () => {
+        if (isStudent){
+          await applyStudentChanges(req);
+          await setDoc(doc(db, FIRESTORE_COLLECTION, STORAGE_KEY, 'parentRequests', req.id), { status: 'approved', handledAt: new Date().toISOString() }, { merge: true });
+          return;
+        }
         await applyParentValues(req);
         try{
           await addDoc(collection(db, FIRESTORE_COLLECTION, STORAGE_KEY, 'parentUpdateLog'), {
@@ -336,7 +408,7 @@ async function renderRequestsTab(container){
       handled.forEach(req => {
         const line = document.createElement('div');
         line.className = 'hint';
-        line.textContent = (req.status === 'approved' ? '✓ אושר' : '✗ נדחה') + ' · ' + req.studentName + ' · ' + (req.weekLabel || '').replace(/^פרשת\s+/, '') + ' · ' + whenText(req.submittedAt);
+        line.textContent = (req.status === 'approved' ? '✓ אושר' : '✗ נדחה') + ' · ' + (req.kind === 'student' ? 'בקשת תלמיד · ' : '') + req.studentName + ' · ' + (req.weekLabel || '').replace(/^פרשת\s+/, '') + ' · ' + whenText(req.submittedAt);
         container.appendChild(line);
       });
     }

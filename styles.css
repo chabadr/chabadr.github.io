@@ -727,6 +727,24 @@
     text-align: center;
   }
 
+  /* The student's card of הנוסע המתמיד (all his weeks). */
+  .ff-card-overlay{ padding: 12px; }
+  .modal-box.ff-card-box{ max-width: 1400px; width: 100%; max-height: 94vh; display: flex; flex-direction: column; padding: 16px; text-align: right; }
+  .ff-card-head{ display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .ff-card-title{ font-size: 22px; font-weight: 700; color: var(--ink); }
+  .ff-card-hint{ font-size: 13px; color: var(--ink-soft); margin-bottom: 10px; }
+  .ff-card-edit-btn{ font-family: inherit; font-size: 13px; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); cursor: pointer; }
+  .ff-card-scroll{ overflow: auto; min-height: 0; flex: 1; }
+  table.ff-card-table{ width: max-content; min-width: 100%; border-collapse: collapse; }
+  table.ff-card-table th, table.ff-card-table td{ padding: 6px 8px; text-align: center; white-space: nowrap; font-size: 15px; }
+  table.ff-card-table thead th{ position: sticky; top: 0; z-index: 2; }
+  table.ff-card-table td.ff-card-week{ text-align: right; font-weight: 600; }
+  table.ff-card-table tr.ff-card-sum td{ font-weight: 700; background: var(--paper-dark); }
+  table.ff-card-table tr.ff-card-current td{ opacity: 0.85; }
+  .ff-card-letters{ font-size: 10px; color: var(--ink-soft); margin-inline-start: 5px; }
+  td.ff-name-link{ cursor: pointer; }
+  td.ff-name-link:hover{ text-decoration: underline; }
+
   .modal-msg{
     font-size: 16px;
     color: var(--ink);

@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
   getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, getDoc, getDocs, collection, query, where, onSnapshot, runTransaction,
+  doc, getDoc, getDocs, collection, query, where, onSnapshot, runTransaction, addDoc,
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js";
 import { mountPageNav } from "./page-nav.js";
@@ -2085,7 +2085,8 @@ function frequentFlyerSig(){
   const weeklyEntries = getDisplayArchive().filter(e => e.type === 'weekly');
   const selected = weeklyEntries.find(e => e.weekKey === selectedWeeklyKey) || weeklyEntries[0];
   return selectedWeeklyKey + '|' + screenSig() + '|' + stateSigs.misc + '|'
-    + JSON.stringify(weeklyEntries.map(e => [e.weekKey, e.weekStart, weeklyEntryLabel(e)])) + '|' + JSON.stringify(selected || null);
+    + JSON.stringify(weeklyEntries.map(e => [e.weekKey, e.weekStart, weeklyEntryLabel(e)])) + '|' + JSON.stringify(selected || null)
+    + '|' + JSON.stringify([...overallPercentMap(weeklyEntries)]);
 }
 
 // After a change of the data: the weekly table is drawn again only if what it
@@ -2112,6 +2113,7 @@ function renderFrequentFlyerViewNow(){
 
   renderWeeklyEntryInto(selectedEntry, el, weeklyEntries);
   lastFrequentFlyerSig = frequentFlyerSig();
+  if (studentCardSid !== null) renderStudentCard();
   lookupMissingParshaNames(weeklyEntries);
 }
 
@@ -3244,7 +3246,11 @@ const WEEKLY_DAY_FULL_VALUE = { morning: 2, tefila: 3, bonus: 1, mikvaotVal: 2, 
 // are updated, to cancel. Each choice asks for confirmation first; the change
 // stays in הנוסע המתמיד only (a later edit of that day in the class archive
 // overrides it).
-function showDayUpdatePicker(td, entry, s, field){
+// opts.multi: "כמה ימים יחד" is on from the start. opts.submit(ops): instead of
+// changing, the change is sent as a request (the student's card). opts.after():
+// called after a change was made.
+function showDayUpdatePicker(td, entry, s, field, opts){
+  opts = opts || {};
   document.querySelectorAll('.ff-value-picker').forEach(el => el.remove());
   const weekStartD = new Date(entry.weekStart);
   const today = activityDayStr();
@@ -3281,6 +3287,7 @@ function showDayUpdatePicker(td, entry, s, field){
   multiLabel.className = 'ff-multi-toggle';
   const multiBox = document.createElement('input');
   multiBox.type = 'checkbox';
+  if (opts.multi){ multiBox.checked = true; multi = true; list.classList.add('ff-multi'); }
   multiLabel.appendChild(multiBox);
   multiLabel.appendChild(document.createTextNode(' כמה ימים יחד'));
   multiBox.addEventListener('change', () => {
@@ -3339,6 +3346,14 @@ function showDayUpdatePicker(td, entry, s, field){
   const daysLabel = (days) => days.map(d => d.label).join(', ');
   const sumPoints = (days) => days.reduce((t, d) => t + (d.points || 0), 0);
   const weekFocus = { paintFirst: true, focus: 'weekly' };
+  // Makes the change - or, in a request, sends it to the admin page.
+  const send = (ops) => {
+    if (opts.submit){ opts.submit(ops); return; }
+    ops.forEach(op => commitOp(op, weekFocus));
+    if (opts.after) opts.after();
+  };
+  const reqNote = opts.submit ? '\n(הבקשה תישלח לאישור המנהל)' : '';
+  const okText = (t) => opts.submit ? 'שליחת בקשה' : t;
   addTitle('לעדכון:');
   if (!missing.length){
     const none = document.createElement('div');
@@ -3347,12 +3362,12 @@ function showDayUpdatePicker(td, entry, s, field){
     list.appendChild(none);
   }
   missing.forEach(day => addOption(day.label, () => showModal(
-    'לעדכן ' + fieldLabel + ' של ' + name + ' ליום ' + day.label + '?\nיתווספו ' + points + (points === 1 ? ' נקודה.' : ' נקודות.'),
-    { confirmText: 'עדכון', onConfirm: () => commitOp({ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: points }, weekFocus) }
+    'לעדכן ' + fieldLabel + ' של ' + name + ' ליום ' + day.label + '?\nיתווספו ' + points + (points === 1 ? ' נקודה.' : ' נקודות.') + reqNote,
+    { confirmText: okText('עדכון'), onConfirm: () => send([{ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: points }]) }
   ), 'missing', day));
   if (missing.length) addActionRow('missing', missing, 'עדכון הימים שנבחרו', (days) => showModal(
-    'לעדכן ' + fieldLabel + ' של ' + name + ' לימים: ' + daysLabel(days) + '?\nיתווספו ' + (points * days.length) + ' נקודות.',
-    { confirmText: 'עדכון', onConfirm: () => days.forEach(day => commitOp({ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: points }, weekFocus)) }
+    'לעדכן ' + fieldLabel + ' של ' + name + ' לימים: ' + daysLabel(days) + '?\nיתווספו ' + (points * days.length) + ' נקודות.' + reqNote,
+    { confirmText: okText('עדכון'), onConfirm: () => send(days.map(day => ({ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: points }))) }
   ));
   if (done.length){
     const line = document.createElement('div');
@@ -3360,15 +3375,16 @@ function showDayUpdatePicker(td, entry, s, field){
     list.appendChild(line);
     addTitle('לביטול:');
     done.forEach(day => addOption(day.label, () => showModal(
-      'לבטל ' + fieldLabel + ' של ' + name + ' ביום ' + day.label + '?\nיורדו ' + day.points + (day.points === 1 ? ' נקודה.' : ' נקודות.'),
-      { confirmText: 'ביטול היום', cancelText: 'השארה', onConfirm: () => commitOp({ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: field === 'metivtaVal' ? -1 : 0 }, weekFocus) }
+      'לבטל ' + fieldLabel + ' של ' + name + ' ביום ' + day.label + '?\nיורדו ' + day.points + (day.points === 1 ? ' נקודה.' : ' נקודות.') + reqNote,
+      { confirmText: okText('ביטול היום'), cancelText: 'השארה', onConfirm: () => send([{ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: field === 'metivtaVal' ? -1 : 0 }]) }
     ), 'done', day));
     addActionRow('done', done, 'ביטול הימים שנבחרו', (days) => showModal(
-      'לבטל ' + fieldLabel + ' של ' + name + ' בימים: ' + daysLabel(days) + '?\nיורדו ' + sumPoints(days) + ' נקודות.',
-      { confirmText: 'ביטול הימים', cancelText: 'השארה', onConfirm: () => days.forEach(day => commitOp({ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: field === 'metivtaVal' ? -1 : 0 }, weekFocus)) }
+      'לבטל ' + fieldLabel + ' של ' + name + ' בימים: ' + daysLabel(days) + '?\nיורדו ' + sumPoints(days) + ' נקודות.' + reqNote,
+      { confirmText: okText('ביטול הימים'), cancelText: 'השארה', onConfirm: () => send(days.map(day => ({ kind: 'weekCell', weekKey: entry.weekKey, sid: s.id, field, target: day.key, value: field === 'metivtaVal' ? -1 : 0 }))) }
     ));
   }
   list.addEventListener('click', (e) => e.stopPropagation());
+  if (opts.zIndex) list.style.zIndex = opts.zIndex;
   document.body.appendChild(list);
   placeDropdownListFixed(td, list);
   list.style.minWidth = Math.max(td.offsetWidth, 120) + 'px';
@@ -3906,10 +3922,40 @@ function weeklyFieldPoints(s, f){
 // The week's score out of WEEKLY_FULL_POINTS: every column's points added up.
 const WEEKLY_FULL_POINTS = 170;
 const WEEKLY_DAILY_FIELDS = ['morning', 'tefila', 'mikvaotVal', 'bonus', 'rambamVal', 'metivtaVal'];
-function weeklyPercent(s){
+function weeklyPoints(s){
   let points = WEEKLY_DAILY_FIELDS.reduce((sum, f) => sum + weeklyDailySum(s, f), 0);
   [...WEEKLY_CLASS_FIELD_DEFS, ...WEEKLY_PARENT_FIELD_DEFS].forEach(f => { points += weeklyFieldPoints(s, f); });
-  return Math.round(points / WEEKLY_FULL_POINTS * 100);
+  return points;
+}
+function weeklyPercent(s){
+  return Math.round(weeklyPoints(s) / WEEKLY_FULL_POINTS * 100);
+}
+
+// "% כללי": the student's points in all the weeks before the current one,
+// out of WEEKLY_FULL_POINTS for each of those weeks. Only weeks he has a row
+// in, and not a week with no points for the whole class (a vacation).
+function currentWeekKey(){
+  return getWeekKey(new Date(activityDayStr() + 'T12:00:00'));
+}
+function overallPercentMap(weeklyEntries){
+  const cur = currentWeekKey();
+  const sums = new Map();
+  (weeklyEntries || []).forEach(e => {
+    if (e.type !== 'weekly' || e.weekKey === cur) return;
+    const seen = new Set();
+    const rows = (e.students || []).filter(s => !seen.has(s.id) && seen.add(s.id));
+    const pts = rows.map(s => weeklyPoints(s));
+    if (!pts.some(p => p > 0)) return;
+    rows.forEach((s, i) => {
+      const t = sums.get(s.id) || { points: 0, weeks: 0 };
+      t.points += pts[i];
+      t.weeks++;
+      sums.set(s.id, t);
+    });
+  });
+  const out = new Map();
+  sums.forEach((t, id) => out.set(id, Math.round(t.points / (WEEKLY_FULL_POINTS * t.weeks) * 100)));
+  return out;
 }
 
 const WEEKLY_PARENT_FIELD_DEFS = [
@@ -3922,7 +3968,7 @@ const WEEKLY_PARENT_FIELD_DEFS = [
 ];
 
 // A list of the points a weekly cell can get, opened under the cell.
-function showWeeklyValuePicker(td, values, current, onPick){
+function showWeeklyValuePicker(td, values, current, onPick, zIndex){
   document.querySelectorAll('.ff-value-picker').forEach(el => el.remove());
   const list = document.createElement('div');
   list.className = 'merged-dropdown-list ff-value-picker open';
@@ -3938,6 +3984,7 @@ function showWeeklyValuePicker(td, values, current, onPick){
     list.appendChild(opt);
   });
   list.addEventListener('click', (e) => e.stopPropagation());
+  if (zIndex) list.style.zIndex = zIndex;
   document.body.appendChild(list);
   placeDropdownListFixed(td, list);
   list.style.minWidth = Math.max(td.offsetWidth, 48) + 'px';
@@ -4398,6 +4445,7 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
   const isCurrentWeek = !opts.showAllColumns && entry.weekKey === getWeekKey(activityDay) && activityDay.getDay() < FRIDAY_INDEX;
   const fieldDefs = [
     { field: 'percent', label: '%', kind: 'percent' },
+    { field: 'overall', label: '% כללי', kind: 'overall' },
     { field: 'bonus', label: 'בונוס', kind: 'daily' },
     { field: 'morning', label: 'חסידות', kind: 'daily' },
     { field: 'tefila', label: 'תפילה', kind: 'daily' },
@@ -4444,8 +4492,10 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
     : field === 'metivtaVal' ? 'חננאל'
     : (WEEKLY_CLASS_FIELD_DEFS.find(f => f.field === field) || { group: 'תורנים' }).group;
   let lastGroupTh = null;
+  const isTall = (field) => field === 'percent' || field === 'overall';
+  const overallMap = overallPercentMap(allWeeklyEntries || [entry]);
   fieldDefs.forEach(({ field }) => {
-    if (field === 'percent') return;
+    if (isTall(field)) return;
     const name = groupOf(field);
     if (lastGroupTh && lastGroupTh.textContent === name){ lastGroupTh.colSpan++; return; }
     lastGroupTh = document.createElement('th');
@@ -4471,13 +4521,16 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
   headerSpans.push(fitTextSpan(firstNameTh, 'פרטי'));
   groupRow.insertBefore(firstNameTh, groupRow.children[1]);
   const headerCells = [familyTh, firstNameTh];
+  let tallCount = 0;
   fieldDefs.forEach(({ field, label }) => {
     const th = document.createElement('th');
     th.style.cursor = 'pointer';
-    if (field === 'percent'){
+    if (isTall(field)){
       th.rowSpan = 2;
       th.className = 'ff-tall-th';
-      groupRow.insertBefore(th, groupRow.children[LEAD]);
+      if (field === 'overall') th.title = 'כל השבועות יחד, בלי השבוע הנוכחי';
+      groupRow.insertBefore(th, groupRow.children[LEAD + tallCount]);
+      tallCount++;
     }
     headerCells.push(th);
     if (field === firstParentField) th.classList.add('ff-parent-first');
@@ -4489,7 +4542,7 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
       weeklySortOrder = null;
       renderFrequentFlyerView();
     });
-    if (field !== 'percent') trh.appendChild(th);
+    if (!isTall(field)) trh.appendChild(th);
   });
   thead.appendChild(trh);
   table.appendChild(thead);
@@ -4506,11 +4559,12 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
   const defOf = (field) => fieldDefs.find(f => f.field === field) || {};
   const getFieldVal = (s, field, kind) => {
     if (kind === 'percent') return weeklyPercent(s);
+    if (kind === 'overall') return overallMap.has(s.id) ? overallMap.get(s.id) : -1;
     if (kind === 'weekly-number' || kind === 'weekly-bool') return weeklyFieldPoints(s, defOf(field));
     // The points the student collected in the week.
     return weeklyDailySum(s, field);
   };
-  const kindOf = (field) => field === 'percent' ? 'percent' : (fieldDefs.find(f => f.field === field) || {}).kind;
+  const kindOf = (field) => field === 'percent' ? 'percent' : field === 'overall' ? 'overall' : (fieldDefs.find(f => f.field === field) || {}).kind;
 
   if (currentSortField){
     const sortSig = entry.weekKey + '|' + viewMode + '|' + currentSortField + '|' + uniqueStudents.length;
@@ -4537,6 +4591,12 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
     const firstTd = document.createElement('td');
     firstSpans.push(fitTextSpan(firstTd, metivtaFirstName(s.id, false)));
     tr.appendChild(firstTd);
+    // A press on the name opens the student's card: all his weeks.
+    [familyTd, firstTd].forEach(td => {
+      td.classList.add('ff-name-link');
+      td.title = 'כל השבועות של התלמיד';
+      td.addEventListener('click', (e) => { e.stopPropagation(); openStudentCard(s.id); });
+    });
 
     fieldDefs.forEach(({ field, kind }) => {
       const td = document.createElement('td');
@@ -4547,6 +4607,10 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
         pctSpans.push(fitTextSpan(td, val + '%'));
         td.className = 'ff-percent';
         td.title = 'מתוך ' + WEEKLY_FULL_POINTS + ' נקודות בשבוע';
+      } else if (kind === 'overall'){
+        pctSpans.push(fitTextSpan(td, val >= 0 ? val + '%' : ''));
+        td.className = 'ff-percent ff-overall';
+        td.title = 'כל השבועות יחד, בלי השבוע הנוכחי';
       } else if (kind === 'weekly-bool'){
         const ratio = defOf(field).ratio || 1;
         valueSpans.push(fitTextSpan(td, s[field] ? (ratio > 1 ? String(ratio) : '✓') : ''));
@@ -4725,7 +4789,7 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
     // The detailed report: the daily columns (with the missing days under the
     // number) get more of the room than the others.
     const others = fieldDefs.length - parentCount;
-    const weightOf = (i) => isDetail ? ({ daily: 1.7, percent: 1.3 }[fieldDefs[i - LEAD].kind] || 1.2) : 1;
+    const weightOf = (i) => isDetail ? ({ daily: 1.7, percent: 1.3, overall: 1.5 }[fieldDefs[i - LEAD].kind] || 1.2) : 1;
     let weightSum = 0;
     headerSpans.forEach((sp, i) => { if (i >= LEAD && !isParentSpan(i)) weightSum += weightOf(i); });
     headerSpans.forEach((sp, i) => {
@@ -4786,6 +4850,261 @@ function renderWeeklyEntryInto(entry, container, allWeeklyEntries, opts){
     // On a narrow screen only the two names stay in place (the % scrolls).
     stickLeadingColumns(table, [familyTh.offsetWidth, firstNameTh.offsetWidth]);
   }
+}
+
+// ---- The student's card in הנוסע המתמיד: all his weeks ----
+// Opened by a press on a name. Each week is a row (the newest on top), with
+// a first row for all the weeks together (without the current week). With the
+// archive code a press on a cell changes it, as in the weekly table; without
+// it, the change is sent as a request to the admin page (בקשות אישור), and
+// is made only when it is approved there.
+const STUDENT_CARD_Z = 90; // above the page, under the confirmation windows (100)
+let studentCardSid = null;
+
+function openStudentCard(sid){
+  document.querySelectorAll('.ff-card-overlay').forEach(el => el.remove());
+  studentCardSid = sid;
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay ff-card-overlay';
+  overlay.style.zIndex = STUDENT_CARD_Z;
+  const box = document.createElement('div');
+  box.className = 'modal-box ff-card-box';
+  overlay.appendChild(box);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeStudentCard();
+    document.querySelectorAll('.ff-value-picker').forEach(el => el.remove());
+  });
+  document.body.appendChild(overlay);
+  renderStudentCard();
+}
+
+function closeStudentCard(){
+  studentCardSid = null;
+  document.querySelectorAll('.ff-card-overlay').forEach(el => el.remove());
+  document.querySelectorAll('.ff-value-picker').forEach(el => el.remove());
+}
+
+// The change requests of the card: kept with the parents' requests.
+async function sendStudentRequest(entry, sid, ops){
+  const changes = ops.map(op => ({ field: op.field, target: op.target || null, value: op.value }));
+  try{
+    await addDoc(collection(firestoreDb, FIRESTORE_COLLECTION, STORAGE_KEY, 'parentRequests'), {
+      status: 'pending',
+      kind: 'student',
+      studentId: sid,
+      studentName: metivtaFullName(sid, false),
+      weekKey: entry.weekKey,
+      weekLabel: weeklyEntryLabel(entry),
+      weekStart: entry.weekStart,
+      changes,
+      submittedAt: new Date().toISOString()
+    });
+    showModal('הבקשה נשלחה למנהל.\nהיא תתעדכן בטבלה אחרי שתאושר.', { showCancel: false });
+  } catch(e){
+    showModal('הבקשה לא נשלחה: ' + describeSaveError(e), { showCancel: false });
+  }
+}
+
+function renderStudentCard(){
+  const box = document.querySelector('.ff-card-box');
+  if (!box || studentCardSid === null) return;
+  const sid = studentCardSid;
+  const scrollEl = box.querySelector('.ff-card-scroll');
+  const keep = scrollEl ? { top: scrollEl.scrollTop, left: scrollEl.scrollLeft } : null;
+  box.innerHTML = '';
+  const weeks = getDisplayArchive().filter(e => e.type === 'weekly');
+  const cur = currentWeekKey();
+  const overall = overallPercentMap(weeks).get(sid);
+  const editing = archiveEditUnlocked();
+
+  const head = document.createElement('div');
+  head.className = 'ff-card-head';
+  const title = document.createElement('div');
+  title.className = 'ff-card-title';
+  title.textContent = metivtaFullName(sid, false) + (overall !== undefined ? ' · ' + overall + '% כללי' : '');
+  head.appendChild(title);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'modal-btn modal-btn-cancel';
+  closeBtn.textContent = 'סגירה';
+  closeBtn.addEventListener('click', closeStudentCard);
+  head.appendChild(closeBtn);
+  box.appendChild(head);
+
+  const hint = document.createElement('div');
+  hint.className = 'ff-card-hint';
+  hint.textContent = editing
+    ? 'לחיצה על תא: עדכון (מצב עריכה).'
+    : 'לחיצה על תא: בקשת עדכון. הבקשה נשלחת למנהל, ותתעדכן רק אחרי שתאושר.';
+  if (!editing){
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'ff-card-edit-btn';
+    editBtn.textContent = 'עריכה (קוד)';
+    editBtn.addEventListener('click', () => requireArchiveEditAccess(() => renderStudentCard()));
+    hint.appendChild(document.createTextNode(' '));
+    hint.appendChild(editBtn);
+  }
+  box.appendChild(hint);
+
+  const dailyDefs = [
+    { field: 'bonus', label: 'בונוס' }, { field: 'morning', label: 'חסידות' }, { field: 'tefila', label: 'תפילה' },
+    { field: 'mikvaotVal', label: 'מקוואות' }, { field: 'rambamVal', label: 'רמב"ם' }, { field: 'metivtaVal', label: 'מתיבתא' }
+  ].map(d => ({ ...d, kind: 'daily' }));
+  const cols = [
+    { field: 'week', label: 'שבוע', kind: 'week' },
+    { field: 'percent', label: '%', kind: 'percent' },
+    { field: 'overall', label: '% כללי', kind: 'overall' },
+    ...dailyDefs,
+    ...WEEKLY_CLASS_FIELD_DEFS,
+    ...WEEKLY_PARENT_FIELD_DEFS
+  ];
+
+  const table = document.createElement('table');
+  table.className = 'archive-table ff-card-table';
+  const thead = document.createElement('thead');
+  const trh = document.createElement('tr');
+  cols.forEach(c => {
+    const th = document.createElement('th');
+    th.textContent = c.label;
+    if (c.kind === 'overall') th.title = 'כל השבועות יחד עד אותו שבוע, בלי השבוע הנוכחי';
+    trh.appendChild(th);
+  });
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+
+  // A week's change: made at once (with the code) or sent as a request.
+  const submitFor = (entry) => archiveEditUnlocked() ? null : (ops) => sendStudentRequest(entry, sid, ops);
+  const afterEdit = () => afterPaint(renderStudentCard);
+  const withAccess = (fn) => {
+    if (archiveEditUnlocked()){ extendArchiveEditAccess(); }
+    fn();
+  };
+
+  // The first row: all the weeks together, without the current one.
+  const past = weeks.filter(e => e.weekKey !== cur);
+  const pastRows = past.map(e => (e.students || []).find(x => x.id === sid)).filter(Boolean);
+  const sumTr = document.createElement('tr');
+  sumTr.className = 'ff-card-sum';
+  cols.forEach(c => {
+    const td = document.createElement('td');
+    if (c.kind === 'week') td.textContent = 'כל השבועות';
+    else if (c.kind === 'percent' || c.kind === 'overall') td.textContent = overall !== undefined ? overall + '%' : '';
+    else if (c.kind === 'daily') td.textContent = String(pastRows.reduce((t, r) => t + weeklyDailySum(r, c.field), 0));
+    else td.textContent = String(pastRows.reduce((t, r) => t + weeklyFieldPoints(r, c), 0));
+    sumTr.appendChild(td);
+  });
+  tbody.appendChild(sumTr);
+
+  // "% כללי" of each week: from the oldest week up to that one (the same rule
+  // as overallPercentMap: the current week and vacation weeks are not counted).
+  const runningPct = new Map();
+  {
+    let pts = 0, n = 0;
+    past.slice().reverse().forEach(e => {
+      const rows = e.students || [];
+      if (!rows.some(r => weeklyPoints(r) > 0)) return;
+      const r = rows.find(x => x.id === sid);
+      if (!r) return;
+      pts += weeklyPoints(r);
+      n++;
+      runningPct.set(e.weekKey, Math.round(pts / (WEEKLY_FULL_POINTS * n) * 100));
+    });
+  }
+
+  const activityDay = new Date(activityDayStr() + 'T12:00:00');
+  weeks.forEach(entry => {
+    const s = (entry.students || []).find(x => x.id === sid) || { id: sid, days: {} };
+    // The current week until Friday: no weekly columns and no %, as in the table.
+    const partial = entry.weekKey === cur && activityDay.getDay() < FRIDAY_INDEX;
+    const tr = document.createElement('tr');
+    if (entry.weekKey === cur) tr.className = 'ff-card-current';
+    cols.forEach(c => {
+      const td = document.createElement('td');
+      if (c.kind === 'week'){
+        td.textContent = weeklyEntryLabel(entry) + (entry.weekKey === cur ? ' (השבוע)' : '');
+        td.className = 'ff-card-week';
+      } else if (c.kind === 'percent'){
+        td.textContent = partial ? '' : weeklyPercent(s) + '%';
+        td.className = 'ff-percent';
+      } else if (c.kind === 'overall'){
+        td.textContent = runningPct.has(entry.weekKey) ? runningPct.get(entry.weekKey) + '%' : '';
+        td.className = 'ff-percent ff-overall';
+      } else if (c.kind === 'daily'){
+        const num = document.createElement('span');
+        num.textContent = String(weeklyDailySum(s, c.field));
+        td.appendChild(num);
+        const letters = weeklyMissingDayLetters(entry, s, c.field);
+        if (letters){
+          const l = document.createElement('span');
+          l.className = 'ff-card-letters';
+          l.textContent = letters;
+          td.appendChild(l);
+        }
+        td.style.cursor = 'pointer';
+        td.addEventListener('click', (e) => {
+          e.stopPropagation();
+          withAccess(() => showDayUpdatePicker(td, entry, s, c.field, { multi: true, submit: submitFor(entry), after: afterEdit, zIndex: STUDENT_CARD_Z + 5 }));
+        });
+      } else if (partial){
+        td.textContent = '';
+      } else if (c.kind === 'weekly-bool'){
+        const ratio = c.ratio || 1;
+        td.textContent = s[c.field] ? (ratio > 1 ? String(ratio) : '✓') : '';
+        td.style.cursor = 'pointer';
+        td.addEventListener('click', (e) => {
+          e.stopPropagation();
+          withAccess(() => {
+            const op = { kind: 'weekCell', weekKey: entry.weekKey, sid, field: c.field, target: null, value: !s[c.field] };
+            const submit = submitFor(entry);
+            const q = (s[c.field] ? 'לבטל ' : 'לסמן ') + c.label + ' של ' + metivtaFullName(sid, false) + ' ב' + weeklyEntryLabel(entry) + '?';
+            showModal(q + (submit ? '\n(הבקשה תישלח לאישור המנהל)' : ''), {
+              confirmText: submit ? 'שליחת בקשה' : 'עדכון',
+              onConfirm: () => {
+                if (submit){ submit([op]); return; }
+                commitOp(op, { paintFirst: true, focus: 'weekly' });
+                afterEdit();
+              }
+            });
+          });
+        });
+      } else {
+        // weekly-number: points from the column's list.
+        const ratio = c.ratio || 1;
+        const step = c.step || ratio;
+        const max = c.max || 7 * ratio;
+        const values = [];
+        for (let v = 0; v <= max; v += step) values.push(v);
+        const val = weeklyFieldPoints(s, c);
+        td.textContent = val ? String(val) : '';
+        td.style.cursor = 'pointer';
+        td.addEventListener('click', (e) => {
+          e.stopPropagation();
+          withAccess(() => showWeeklyValuePicker(td, values, val, (points) => {
+            const op = { kind: 'weekCell', weekKey: entry.weekKey, sid, field: c.field, target: null, value: points / ratio };
+            const submit = submitFor(entry);
+            if (submit){
+              showModal('לבקש לעדכן ' + c.label + ' של ' + metivtaFullName(sid, false) + ' ב' + weeklyEntryLabel(entry) + ' ל-' + points + '?\n(הבקשה תישלח לאישור המנהל)', {
+                confirmText: 'שליחת בקשה', onConfirm: () => submit([op])
+              });
+              return;
+            }
+            commitOp(op, { paintFirst: true, focus: 'weekly' });
+            afterEdit();
+          }, STUDENT_CARD_Z + 5));
+        });
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const scroll = document.createElement('div');
+  scroll.className = 'ff-card-scroll';
+  scroll.appendChild(table);
+  box.appendChild(scroll);
+  if (keep){ scroll.scrollTop = keep.top; scroll.scrollLeft = keep.left; }
 }
 
 // The column widths of a week with all its columns (laid out off-screen), so
