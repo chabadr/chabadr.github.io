@@ -4956,7 +4956,7 @@ function renderStudentCard(){
   hint.className = 'ff-card-hint';
   hint.textContent = editing
     ? 'לחיצה על תא: עדכון (מצב עריכה).'
-    : 'לחיצה על תא: בקשת עדכון (עד חודש אחורה). הבקשה נשלחת למנהל, ותתעדכן רק אחרי שתאושר.';
+    : 'לחיצה על תא: בקשת עדכון. הבקשה נשלחת למנהל, ותתעדכן רק אחרי שתאושר.';
   if (!editing){
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
@@ -4996,20 +4996,10 @@ function renderStudentCard(){
   const tbody = document.createElement('tbody');
 
   // A week's change: made at once (with the code) or sent as a request.
-  // A request only up to a month back (older weeks: with the code only).
-  const limitD = new Date(activityDayStr() + 'T12:00:00');
-  limitD.setMonth(limitD.getMonth() - 1);
-  const minDay = dayKeyOf(limitD.toISOString());
-  const weekLastDay = (entry) => { const d = new Date(entry.weekStart); d.setDate(d.getDate() + 6); return dayKeyOf(d.toISOString()); };
-  const canRequest = (entry) => weekLastDay(entry) >= minDay;
   const submitFor = (entry) => archiveEditUnlocked() ? null : (ops) => sendStudentRequest(entry, sid, ops);
   const afterEdit = () => afterPaint(renderStudentCard);
   const withAccessFor = (entry) => (fn) => {
-    if (archiveEditUnlocked()){ extendArchiveEditAccess(); fn(); return; }
-    if (!canRequest(entry)){
-      showModal('אפשר לבקש עדכון רק עד חודש אחורה.\nלעדכון שבוע ישן יותר: "עריכה (קוד)".', { showCancel: false });
-      return;
-    }
+    if (archiveEditUnlocked()) extendArchiveEditAccess();
     fn();
   };
 
@@ -5054,8 +5044,6 @@ function renderStudentCard(){
     const partial = entry.weekKey === cur && activityDay.getDay() < FRIDAY_INDEX;
     const tr = document.createElement('tr');
     if (entry.weekKey === cur) tr.className = 'ff-card-current';
-    const old = !editing && !canRequest(entry);
-    if (old) tr.classList.add('ff-card-old');
     cols.forEach(c => {
       const td = document.createElement('td');
       if (c.kind === 'week'){
@@ -5081,7 +5069,7 @@ function renderStudentCard(){
         td.style.cursor = 'pointer';
         td.addEventListener('click', (e) => {
           e.stopPropagation();
-          withAccessFor(entry)(() => showDayUpdatePicker(td, entry, s, c.field, { multi: true, submit: submitFor(entry), after: afterEdit, zIndex: STUDENT_CARD_Z + 5, minDay: archiveEditUnlocked() ? '' : minDay }));
+          withAccessFor(entry)(() => showDayUpdatePicker(td, entry, s, c.field, { multi: true, submit: submitFor(entry), after: afterEdit, zIndex: STUDENT_CARD_Z + 5}));
         });
       } else if (partial){
         td.textContent = '';

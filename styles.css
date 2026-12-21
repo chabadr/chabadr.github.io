@@ -746,7 +746,6 @@
   table.archive-table th.ff-overall-col{ background: #22304A; color: #fff; }
   table.archive-table td.ff-overall-col{ background: #DCE6F4; color: #22304A; font-weight: 800; }
   table.archive-table th.ff-overall-col, table.archive-table td.ff-overall-col{ border-left: 4px solid #22304A; }
-  table.ff-card-table tr.ff-card-old td:not(.ff-overall-col):not(.ff-card-week){ color: var(--ink-soft); }
   td.ff-name-link{ cursor: pointer; }
   td.ff-name-link:hover{ text-decoration: underline; }
 
