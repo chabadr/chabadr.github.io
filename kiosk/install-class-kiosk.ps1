@@ -12,6 +12,7 @@ $AllowedPages = @(
   '1drv.ms',
   'accounts.google.co.il',
   'accounts.google.com',
+  'canva.com',
   'd.docs.live.net',
   'docs.google.com',
   'id.rimon.net.il',
