@@ -26,7 +26,54 @@ $AllowedPages = @(
 $HomePage = 'https://docs.google.com/'
 
 # The only programs the kiosk user can start from the desktop / Start menu.
-$AllowedPrograms = @('EXCEL.EXE', 'msedge.exe', 'explorer.exe')
+$AllowedPrograms = @('EXCEL.EXE', 'msedge.exe', 'explorer.exe', 'ClassKioskPassword.exe')
+
+# The small "שינוי סיסמה" program (made on this computer): the user changes
+# his own password with it (the old password is needed). Ctrl+Alt+Del ->
+# "שנה סיסמה" works too.
+$ToolsDir = Join-Path $env:ProgramData 'ClassKiosk'
+$PasswordExe = Join-Path $ToolsDir 'ClassKioskPassword.exe'
+$PasswordSource = @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+public static class ClassKioskPassword {
+  [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+  static extern int NetUserChangePassword(string domain, string user, string oldPass, string newPass);
+  static TextBox Box(Form f, string label, int y) {
+    var l = new Label { Text = label, Left = 20, Top = y, Width = 340, Font = new Font("Segoe UI", 11) };
+    var t = new TextBox { Left = 20, Top = y + 26, Width = 340, UseSystemPasswordChar = true, Font = new Font("Segoe UI", 12) };
+    f.Controls.Add(l); f.Controls.Add(t);
+    return t;
+  }
+  static void Msg(string text, MessageBoxIcon icon) {
+    MessageBox.Show(text, "\u05e9\u05d9\u05e0\u05d5\u05d9 \u05e1\u05d9\u05e1\u05de\u05d4", MessageBoxButtons.OK, icon, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+  }
+  [STAThread]
+  public static void Main() {
+    Application.EnableVisualStyles();
+    var f = new Form { Text = "\u05e9\u05d9\u05e0\u05d5\u05d9 \u05e1\u05d9\u05e1\u05de\u05d4", Width = 400, Height = 330, RightToLeft = RightToLeft.Yes, RightToLeftLayout = true,
+      FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen };
+    var oldBox = Box(f, "\u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05d4\u05e0\u05d5\u05db\u05d7\u05d9\u05ea", 15);
+    var newBox = Box(f, "\u05e1\u05d9\u05e1\u05de\u05d4 \u05d7\u05d3\u05e9\u05d4", 80);
+    var againBox = Box(f, "\u05e9\u05d5\u05d1 \u05d0\u05ea \u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05d4\u05d7\u05d3\u05e9\u05d4", 145);
+    var ok = new Button { Text = "\u05e9\u05d9\u05e0\u05d5\u05d9", Left = 20, Top = 220, Width = 120, Height = 36, Font = new Font("Segoe UI", 11) };
+    f.Controls.Add(ok);
+    f.AcceptButton = ok;
+    ok.Click += (s, e) => {
+      if (newBox.Text.Length == 0) { Msg("\u05dc\u05d0 \u05d4\u05d5\u05e7\u05dc\u05d3\u05d4 \u05e1\u05d9\u05e1\u05de\u05d4 \u05d7\u05d3\u05e9\u05d4.", MessageBoxIcon.Warning); return; }
+      if (newBox.Text != againBox.Text) { Msg("\u05e9\u05ea\u05d9 \u05d4\u05e1\u05d9\u05e1\u05de\u05d0\u05d5\u05ea \u05d4\u05d7\u05d3\u05e9\u05d5\u05ea \u05dc\u05d0 \u05d6\u05d4\u05d5\u05ea.", MessageBoxIcon.Warning); return; }
+      int r = NetUserChangePassword(null, Environment.UserName, oldBox.Text, newBox.Text);
+      if (r == 0) { Msg("\u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05e9\u05d5\u05e0\u05ea\u05d4. \u05de\u05d4\u05db\u05e0\u05d9\u05e1\u05d4 \u05d4\u05d1\u05d0\u05d4 \u05e0\u05db\u05e0\u05e1\u05d9\u05dd \u05e2\u05dd \u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05d4\u05d7\u05d3\u05e9\u05d4.", MessageBoxIcon.Information); f.Close(); return; }
+      if (r == 86) Msg("\u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05d4\u05e0\u05d5\u05db\u05d7\u05d9\u05ea \u05e9\u05d2\u05d5\u05d9\u05d4.", MessageBoxIcon.Error);
+      else if (r == 2245) Msg("\u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05d4\u05d7\u05d3\u05e9\u05d4 \u05dc\u05d0 \u05de\u05ea\u05d0\u05d9\u05de\u05d4 \u05dc\u05db\u05dc\u05dc\u05d9\u05dd \u05e9\u05dc \u05d4\u05de\u05d7\u05e9\u05d1 (\u05d0\u05d5\u05e8\u05da, \u05d0\u05d5 \u05e1\u05d9\u05e1\u05de\u05d4 \u05e9\u05db\u05d1\u05e8 \u05d4\u05d9\u05d9\u05ea\u05d4).", MessageBoxIcon.Error);
+      else Msg("\u05e9\u05d9\u05e0\u05d5\u05d9 \u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05e0\u05db\u05e9\u05dc (\u05e7\u05d5\u05d3 " + r + ").", MessageBoxIcon.Error);
+    };
+    Application.Run(f);
+  }
+}
+'@
 
 function Show-Box($text, $buttons = 'OK', $icon = 'Information') {
   $opts = [System.Windows.Forms.MessageBoxOptions]::RtlReading -bor [System.Windows.Forms.MessageBoxOptions]::RightAlign
@@ -71,18 +118,21 @@ function New-Shortcut($file, $target, $arguments) {
 
 try {
   $listText = ($AllowedPages | ForEach-Object { '  ' + $_ }) -join "`n"
-  $ask = "ייווצר משתמש מקומי בשם ""$UserName"" (משתמש רגיל, לא מנהל), שיוכל להפעיל רק:`n  • אקסל`n  • דפדפן Edge, עם גישה רק לאתרים האלה:`n$listText`n`nלהמשיך?"
+  $ask = "ייווצר משתמש מקומי בשם ""$UserName"" (משתמש רגיל, לא מנהל), שיוכל להפעיל רק:`n  • אקסל`n  • שינוי הסיסמה שלו`n  • דפדפן Edge, עם גישה רק לאתרים האלה:`n$listText`n`nלהמשיך?"
   if ((Show-Box $ask 'YesNo' 'Question') -ne 'Yes') { return }
 
   $existing = Get-LocalUser -Name $UserName -ErrorAction SilentlyContinue
   if (-not $existing) {
     $cred = Get-Credential -UserName $UserName -Message "בחרו סיסמה לחשבון ""$UserName"" (שם המשתמש לא ישתנה)"
     if (-not $cred -or $cred.Password.Length -eq 0) { Show-Box 'לא הוזנה סיסמה. ההתקנה בוטלה.' 'OK' 'Warning'; return }
-    New-LocalUser -Name $UserName -Password $cred.Password -FullName $UserName -Description 'חשבון קיוסק לכיתה' -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+    New-LocalUser -Name $UserName -Password $cred.Password -FullName $UserName -Description 'חשבון קיוסק לכיתה' -PasswordNeverExpires | Out-Null
     Write-Host 'User created.'
   } else {
     Write-Host 'User already exists - updating its restrictions (password is not changed).'
   }
+
+  # the user may change his own password (with the old one)
+  Set-LocalUser -Name $UserName -UserMayChangePassword $true
 
   # a regular user, never an administrator
   $usersGroup = Get-LocalGroup -SID 'S-1-5-32-545'
@@ -123,7 +173,7 @@ public static class ClassKioskUserEnv {
     $sys = 'Software\Microsoft\Windows\CurrentVersion\Policies\System'
     Set-KioskReg $sys 'DisableTaskMgr' 1
     Set-KioskReg $sys 'DisableRegistryTools' 1
-    Set-KioskReg $sys 'DisableChangePassword' 1
+    Set-KioskReg $sys 'DisableChangePassword' 0
     Set-KioskReg 'Software\Policies\Microsoft\Windows\System' 'DisableCMD' 1
 
     $edge = 'Software\Policies\Microsoft\Edge'
@@ -163,6 +213,16 @@ public static class ClassKioskUserEnv {
   }
   $edgeExe = Find-AppPath 'msedge.exe'
   $notes = @()
+  # "שינוי סיסמה": the program is made here, and a shortcut on the desktop.
+  try {
+    New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
+    Remove-Item -LiteralPath $PasswordExe -Force -ErrorAction SilentlyContinue
+    Add-Type -TypeDefinition $PasswordSource -Language CSharp -OutputAssembly $PasswordExe -OutputType WindowsApplication -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing'
+    New-Item -ItemType Directory -Force -Path $desktop | Out-Null
+    New-Shortcut (Join-Path $desktop 'שינוי סיסמה.lnk') $PasswordExe ''
+  } catch {
+    $notes += ('קיצור הדרך לשינוי סיסמה לא נוצר: ' + $_.Exception.Message + "`nאפשר לשנות סיסמה עם Ctrl+Alt+Del ← שנה סיסמה.")
+  }
   if ($edgeExe) { New-Shortcut (Join-Path $startup 'Google Docs.lnk') $edgeExe $HomePage }
   else { $notes += 'Edge לא נמצא במחשב.' }
 
