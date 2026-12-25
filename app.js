@@ -4318,11 +4318,11 @@ function buildKioskInstallLinks(){
     box.appendChild(row);
   };
 
-  addText('המשתמש "כיתה" יוכל להפעיל רק אקסל, Edge ו"שינוי סיסמה" (קיצור דרך על שולחן העבודה; גם Ctrl+Alt+Del ← שנה סיסמה), ולפתוח רק את: Google (Docs, Gmail, Apps Script), OneDrive, Canva (מסמכים ומצגות), id.rimon.net.il ו-pshita.im.');
+  addText('המשתמש "כיתה" יוכל להפעיל רק אקסל, וורד, פאוור פוינט, Edge ו"שינוי סיסמה" (קיצור דרך על שולחן העבודה; גם Ctrl+Alt+Del ← שנה סיסמה), ולפתוח רק את: Google (Docs, Gmail, Apps Script), OneDrive, Canva (מסמכים ומצגות), id.rimon.net.il ו-pshita.im.');
   addText('אחרי שינוי באתרים המותרים: מתנתקים מהמשתמש "כיתה" ומריצים שוב את שורת ההתקנה (הסיסמה לא משתנה).');
   addText('1. לוחצים על התחל ומקלידים powershell.');
   addText('2. קליק ימני על Windows PowerShell ← "הפעל כמנהל" ← מאשרים.');
-  addText('3. מדביקים את השורה הבאה ולוחצים Enter (בחלון שנפתח בוחרים סיסמה למשתמש):');
+  addText('3. מדביקים את השורה הבאה ולוחצים Enter. אם המשתמש "כיתה" כבר קיים - הוא לא נוצר מחדש והסיסמה שלו לא משתנה, רק ההגבלות מתעדכנות (קודם מתנתקים ממנו). אם הוא לא קיים - בחלון שנפתח בוחרים לו סיסמה:');
   addCommand('install-class-kiosk.ps1');
   addText('לשינוי הסיסמה של המשתמש - אותו דבר (מנהל) עם השורה הבאה:');
   addCommand('change-class-kiosk-password.ps1');

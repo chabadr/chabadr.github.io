@@ -41,7 +41,7 @@ $AllowedPages = @(
 $HomePage = 'https://docs.google.com/'
 
 # The only programs the kiosk user can start from the desktop / Start menu.
-$AllowedPrograms = @('EXCEL.EXE', 'msedge.exe', 'explorer.exe', 'ClassKioskPassword.exe')
+$AllowedPrograms = @('EXCEL.EXE', 'WINWORD.EXE', 'POWERPNT.EXE', 'msedge.exe', 'explorer.exe', 'ClassKioskPassword.exe')
 
 # The small "שינוי סיסמה" program (made on this computer): the user changes
 # his own password with it (the old password is needed). Ctrl+Alt+Del ->
@@ -133,10 +133,15 @@ function New-Shortcut($file, $target, $arguments) {
 
 try {
   $listText = ($AllowedPages | ForEach-Object { '  ' + $_ }) -join "`n"
-  $ask = "ייווצר משתמש מקומי בשם ""$UserName"" (משתמש רגיל, לא מנהל), שיוכל להפעיל רק:`n  • אקסל`n  • שינוי הסיסמה שלו`n  • דפדפן Edge, עם גישה רק לאתרים האלה:`n$listText`n`nלהמשיך?"
+  $existing = Get-LocalUser -Name $UserName -ErrorAction SilentlyContinue
+  $what = "  • אקסל, וורד ופאוור פוינט`n  • שינוי הסיסמה שלו (עם הסיסמה הקודמת)`n  • דפדפן Edge, עם גישה רק לאתרים האלה:`n$listText"
+  if ($existing) {
+    $ask = "המשתמש ""$UserName"" כבר קיים: הוא לא נוצר מחדש, והסיסמה שלו לא משתנה. רק ההגבלות שלו יתעדכנו - הוא יוכל להפעיל רק:`n$what`n`n(לפני כן צריך להתנתק ממנו.)`n`nלהמשיך?"
+  } else {
+    $ask = "ייווצר משתמש מקומי בשם ""$UserName"" (משתמש רגיל, לא מנהל), שיוכל להפעיל רק:`n$what`n`nלהמשיך?"
+  }
   if ((Show-Box $ask 'YesNo' 'Question') -ne 'Yes') { return }
 
-  $existing = Get-LocalUser -Name $UserName -ErrorAction SilentlyContinue
   if (-not $existing) {
     $cred = Get-Credential -UserName $UserName -Message "בחרו סיסמה לחשבון ""$UserName"" (שם המשתמש לא ישתנה)"
     if (-not $cred -or $cred.Password.Length -eq 0) { Show-Box 'לא הוזנה סיסמה. ההתקנה בוטלה.' 'OK' 'Warning'; return }
@@ -241,7 +246,7 @@ public static class ClassKioskUserEnv {
   if ($edgeExe) { New-Shortcut (Join-Path $startup 'Google Docs.lnk') $edgeExe $HomePage }
   else { $notes += 'Edge לא נמצא במחשב.' }
 
-  $done = "הסתיים. המשתמש ""$UserName"" מוכן.`n`nכדי לבדוק: התנתקו, והתחברו אליו."
+  $done = "הסתיים. המשתמש ""$UserName"" מוכן (אקסל, וורד, פאוור פוינט, Edge ושינוי סיסמה).`n`nכדי לבדוק: התנתקו, והתחברו אליו."
   if ($notes.Count) { $done += "`n`n" + ($notes -join "`n") }
   Show-Box $done 'OK' 'Information' | Out-Null
 } catch {
