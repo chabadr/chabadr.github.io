@@ -4974,9 +4974,8 @@ function renderStudentCard(){
     { field: 'mikvaotVal', label: 'מקוואות' }, { field: 'rambamVal', label: 'רמב"ם' }, { field: 'metivtaVal', label: 'מתיבתא' }
   ].map(d => ({ ...d, kind: 'daily' }));
   const cols = [
-    { field: 'overall', label: '% כללי', kind: 'overall' },
-    { field: 'week', label: 'שבוע', kind: 'week' },
     { field: 'percent', label: '%', kind: 'percent' },
+    { field: 'week', label: 'שבוע', kind: 'week' },
     ...dailyDefs,
     ...WEEKLY_CLASS_FIELD_DEFS,
     ...WEEKLY_PARENT_FIELD_DEFS
@@ -4989,7 +4988,7 @@ function renderStudentCard(){
   cols.forEach(c => {
     const th = document.createElement('th');
     th.textContent = c.label;
-    if (c.kind === 'overall'){ th.title = 'כל השבועות יחד עד אותו שבוע, בלי השבוע הנוכחי'; th.className = 'ff-overall-col'; }
+    if (c.kind === 'percent'){ th.title = 'האחוז של אותו שבוע (בשורה "כל השבועות": כל השבועות יחד, בלי השבוע הנוכחי)'; th.className = 'ff-overall-col'; }
     trh.appendChild(th);
   });
   thead.appendChild(trh);
@@ -5012,31 +5011,15 @@ function renderStudentCard(){
   cols.forEach(c => {
     const td = document.createElement('td');
     if (c.kind === 'week') td.textContent = 'כל השבועות';
-    else if (c.kind === 'percent' || c.kind === 'overall'){
+    else if (c.kind === 'percent'){
       td.textContent = overall !== undefined ? overall + '%' : '';
-      if (c.kind === 'overall') td.className = 'ff-overall-col';
+      td.className = 'ff-overall-col';
     }
     else if (c.kind === 'daily') td.textContent = String(pastRows.reduce((t, r) => t + weeklyDailySum(r, c.field), 0));
     else td.textContent = String(pastRows.reduce((t, r) => t + weeklyFieldPoints(r, c), 0));
     sumTr.appendChild(td);
   });
   tbody.appendChild(sumTr);
-
-  // "% כללי" of each week: from the oldest week up to that one (the same rule
-  // as overallPercentMap: the current week and vacation weeks are not counted).
-  const runningPct = new Map();
-  {
-    let pts = 0, n = 0;
-    past.slice().reverse().forEach(e => {
-      const rows = e.students || [];
-      if (!rows.some(r => weeklyPoints(r) > 0)) return;
-      const r = rows.find(x => x.id === sid);
-      if (!r) return;
-      pts += weeklyPoints(r);
-      n++;
-      runningPct.set(e.weekKey, Math.round(pts / (WEEKLY_FULL_POINTS * n) * 100));
-    });
-  }
 
   const activityDay = new Date(activityDayStr() + 'T12:00:00');
   weeks.forEach(entry => {
@@ -5052,9 +5035,6 @@ function renderStudentCard(){
         td.className = 'ff-card-week';
       } else if (c.kind === 'percent'){
         td.textContent = partial ? '' : weeklyPercent(s) + '%';
-        td.className = 'ff-percent';
-      } else if (c.kind === 'overall'){
-        td.textContent = runningPct.has(entry.weekKey) ? runningPct.get(entry.weekKey) + '%' : '';
         td.className = 'ff-percent ff-overall-col';
       } else if (c.kind === 'daily'){
         const num = document.createElement('span');
